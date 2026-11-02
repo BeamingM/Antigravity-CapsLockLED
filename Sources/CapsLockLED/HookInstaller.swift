@@ -42,12 +42,18 @@ enum HookInstaller {
             command agy "$@"
             "\(capsSignal)" done
         }
+
+        tkm() {
+            "\(capsSignal)" active
+            command tkm "$@"
+            "\(capsSignal)" done
+        }
         \(hookEnd)
         """
         
         content.append(hookScript)
         try content.write(to: zshrcURL, atomically: true, encoding: .utf8)
         
-        return "Antigravity hooks installed in ~/.zshrc.\n\n• agy running → LED slow-blinks\n• agy finished → LED double-flashes\n\nStart a NEW Terminal tab for the hooks to take effect."
+        return "Antigravity & Token Me hooks installed in ~/.zshrc.\n\n• agy / tkm running → LED slow-blinks\n• Waiting for user prompt → LED fast-blinks\n• Finished → LED double-flashes\n\nStart a NEW Terminal tab for the hooks to take effect."
     }
 }

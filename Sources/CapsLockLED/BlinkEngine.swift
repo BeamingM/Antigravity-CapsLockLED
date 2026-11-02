@@ -3,10 +3,11 @@ import Foundation
 enum LEDState: String {
     case idle
     case active
+    case waiting
     case done
 }
 
-/// Drives the physical LED patterns for each Claude Code status.
+/// Drives the physical LED patterns for each agent status.
 final class BlinkEngine {
     private let led: LEDController
     private var timer: DispatchSourceTimer?
@@ -29,6 +30,8 @@ final class BlinkEngine {
             setLED(false)
         case .active:
             startBlinking(interval: 0.5)
+        case .waiting:
+            startBlinking(interval: 0.15)
         case .done:
             playDoneSequence()
         }

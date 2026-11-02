@@ -49,9 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let testItem = NSMenuItem(title: "Test Blink", action: nil, keyEquivalent: "")
         let testMenu = NSMenu()
         for (title, selector) in [
-            ("Active", #selector(testActive)),
-            ("Done", #selector(testDone)),
-            ("Off", #selector(testIdle))
+            ("Active (Slow Blink)", #selector(testActive)),
+            ("Waiting (Fast Blink)", #selector(testWaiting)),
+            ("Done (Double Flash)", #selector(testDone)),
+            ("Off (Idle)", #selector(testIdle))
         ] {
             let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
             item.target = self
@@ -118,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func testActive() { blinkEngine.setState(.active) }
+    @objc private func testWaiting() { blinkEngine.setState(.waiting) }
     @objc private func testDone() { blinkEngine.setState(.done) }
     @objc private func testIdle() { blinkEngine.setState(.idle) }
 
@@ -174,10 +176,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch state {
             case .idle: symbolName = "circle"; color = .secondaryLabelColor
             case .active: symbolName = "circle.fill"; color = .systemBlue
+            case .waiting: symbolName = "circle.fill"; color = .systemOrange
             case .done: symbolName = "circle.fill"; color = .systemGreen
             }
         }
-        var displayTitle = state.rawValue
+        let displayTitle = state.rawValue
         statusItem.button?.title = ""
         statusItem.button?.image = symbolImage(name: symbolName, color: color)
         statusItem.menu?.item(withTag: 100)?.title = "State: \(displayTitle)"
