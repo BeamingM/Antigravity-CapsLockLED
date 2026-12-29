@@ -12,7 +12,10 @@ enum HIDAccessStatus {
 /// can be toggled without touching the actual Caps Lock modifier state.
 final class LEDController {
     private var manager: IOHIDManager?
+    private var isManagerOpen = false
     private var capsLockElements: [(device: IOHIDDevice, element: IOHIDElement)] = []
+
+    var onDevicesChanged: (() -> Void)?
 
     init() {
         let mgr = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -21,9 +24,44 @@ final class LEDController {
             kIOHIDDeviceUsageKey as String: kHIDUsage_GD_Keyboard
         ]
         IOHIDManagerSetDeviceMatching(mgr, matching as CFDictionary)
+
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        let deviceCallback: IOHIDDeviceCallback = { ctx, _, _, _ in
+            guard let ctx = ctx else { return }
+            let controller = Unmanaged<LEDController>.fromOpaque(ctx).takeUnretainedValue()
+            controller.handleDeviceListChanged()
+        }
+        IOHIDManagerRegisterDeviceMatchingCallback(mgr, deviceCallback, context)
+        IOHIDManagerRegisterDeviceRemovalCallback(mgr, deviceCallback, context)
+
         IOHIDManagerScheduleWithRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
-        IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
+        isManagerOpen = (IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess)
         manager = mgr
+        refreshCapsLockElements()
+    }
+
+    deinit {
+        if let mgr = manager {
+            IOHIDManagerRegisterDeviceMatchingCallback(mgr, nil, nil)
+            IOHIDManagerRegisterDeviceRemovalCallback(mgr, nil, nil)
+            IOHIDManagerUnscheduleFromRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
+            if isManagerOpen {
+                IOHIDManagerClose(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
+            }
+        }
+    }
+
+    private func handleDeviceListChanged() {
+        refreshCapsLockElements()
+        DispatchQueue.main.async { [weak self] in
+            self?.onDevicesChanged?()
+        }
+    }
+
+    func refreshDevices() {
+        if !isManagerOpen, let mgr = manager {
+            isManagerOpen = (IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess)
+        }
         refreshCapsLockElements()
     }
 
@@ -57,6 +95,17 @@ final class LEDController {
         }
         guard !capsLockElements.isEmpty else { return false }
 
+        if writeLEDValue(on: on) {
+            return true
+        }
+
+        // Retry once after refreshing in case a keyboard slept or reconnected with stale handles.
+        refreshCapsLockElements()
+        guard !capsLockElements.isEmpty else { return false }
+        return writeLEDValue(on: on)
+    }
+
+    private func writeLEDValue(on: Bool) -> Bool {
         var success = false
         for (device, element) in capsLockElements {
             let value = IOHIDValueCreateWithIntegerValue(kCFAllocatorDefault, element, 0, on ? 1 : 0)

@@ -3,17 +3,32 @@ import ServiceManagement
 
 /// Menu bar controller: owns the LED/blink engine, listens for state-change
 /// signals from `caps-signal`, and exposes manual testing + permission setup.
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let ledController = LEDController()
-    private lazy var blinkEngine = BlinkEngine(led: ledController)
+    private lazy var blinkEngine = BlinkEngine(
+        led: ledController,
+        idleLEDState: { NSEvent.modifierFlags.contains(.capsLock) }
+    )
     private var statusItem: NSStatusItem!
     private let signalNotificationName = Notification.Name("com.furkansenturk.capslockled.signal")
     private var diagnosticMessage: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Single-instance guard so duplicate launches never fight over the HID LED.
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            if running.count > 1 {
+                NSApp.terminate(nil)
+                return
+            }
+        }
+
         setupStatusItem()
         blinkEngine.onStateChange = { [weak self] state in
             self?.updateStatusItemTitle(for: state)
+        }
+        ledController.onDevicesChanged = { [weak self] in
+            self?.refreshDiagnostics()
         }
         updateStatusItemTitle(for: .idle)
 
@@ -21,6 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self,
             selector: #selector(handleSignal(_:)),
             name: signalNotificationName,
+            object: nil,
+            suspensionBehavior: .deliverImmediately
+        )
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleSystemWake(_:)),
+            name: NSWorkspace.didWakeNotification,
             object: nil
         )
 
@@ -31,6 +54,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshDiagnostics()
     }
 
+    @objc private func handleSystemWake(_ notification: Notification) {
+        ledController.refreshDevices()
+        refreshDiagnostics()
+        blinkEngine.resyncLED()
+        // Allow USB / 2.4GHz wireless keyboards (e.g. Keychron) time to re-enumerate.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self = self else { return }
+            self.ledController.refreshDevices()
+            self.refreshDiagnostics()
+            self.blinkEngine.resyncLED()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        blinkEngine.stop()
+        ledController.setLED(on: NSEvent.modifierFlags.contains(.capsLock))
+    }
+
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.isVisible = true
@@ -39,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
+        menu.delegate = self
 
         let stateItem = NSMenuItem(title: "State: idle", action: nil, keyEquivalent: "")
         stateItem.tag = 100
@@ -64,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let setupHooksItem = NSMenuItem(
-            title: "Set Up Antigravity Hooks",
+            title: "Set Up Agent Hooks (Antigravity & Codex)",
             action: #selector(setUpHooks),
             keyEquivalent: ""
         )
@@ -72,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(setupHooksItem)
 
         let removeHooksItem = NSMenuItem(
-            title: "Remove Antigravity Hooks",
+            title: "Remove Agent Hooks",
             action: #selector(removeHooks),
             keyEquivalent: ""
         )
@@ -109,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: ""
         )
         loginItem.target = self
+        loginItem.tag = 102
         loginItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
         menu.addItem(loginItem)
 
@@ -195,7 +239,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return colored
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        menu.item(withTag: 102)?.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
+        refreshDiagnostics()
+    }
+
     @objc private func recheckDiagnostics() {
+        ledController.refreshDevices()
         refreshDiagnostics()
     }
 

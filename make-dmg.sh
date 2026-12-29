@@ -43,11 +43,12 @@ CapsLockLED — quick start
    (this is what lets the app control the Caps Lock light — it does NOT read
    your typing). Turn CapsLockLED on in that list, then quit and reopen it.
 
-5. Click the menu bar icon → "Set Up Claude Code Hooks". Done!
-   Start a new Claude Code session and the Caps Lock light will:
-     • slow-blink while Claude is working
-     • fast-blink when Claude needs your input
-     • double-flash when Claude finishes
+5. Click the menu bar icon → "Set Up Agent Hooks (Antigravity & Codex)". Done!
+   Start `agy` or `codex` — the Caps Lock light will:
+     • slow-blink while the agent is working
+     • fast-blink when the agent needs your input or permission
+     • double-flash when the agent finishes
+   (In Codex CLI, run `/hooks` once if prompted to trust the new hooks.)
 
 Tip: click the icon → "Launch at Login" so it's always running.
 

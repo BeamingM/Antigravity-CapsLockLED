@@ -15,15 +15,20 @@ let stateAliases: [String: String] = [
     "waiting": "waiting",
     "wait": "waiting",
     "input": "waiting",
-    "prompt": "waiting"
+    "prompt": "waiting",
+    "needs-input": "waiting",
+    "needs_input": "waiting"
 ]
 
 let notificationName = NSNotification.Name("com.furkansenturk.capslockled.signal")
 
-let args = CommandLine.arguments
-guard args.count == 2, let normalizedState = stateAliases[args[1].lowercased()] else {
+let rawArgs = Array(CommandLine.arguments.dropFirst())
+let emitJSON = rawArgs.contains("--json")
+let positionalArgs = rawArgs.filter { $0 != "--json" }
+
+guard positionalArgs.count == 1, let normalizedState = stateAliases[positionalArgs[0].lowercased()] else {
     FileHandle.standardError.write(
-        "Usage: caps-signal <active|waiting|done|idle>\n".data(using: .utf8)!
+        "Usage: caps-signal <active|waiting|done|idle> [--json]\n".data(using: .utf8)!
     )
     exit(1)
 }
@@ -34,3 +39,7 @@ DistributedNotificationCenter.default().postNotificationName(
     userInfo: nil,
     deliverImmediately: true
 )
+
+if emitJSON {
+    print("{}")
+}
