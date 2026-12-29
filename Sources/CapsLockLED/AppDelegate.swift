@@ -1,9 +1,11 @@
 import Cocoa
 import ServiceManagement
+import os
 
 /// Menu bar controller: owns the LED/blink engine, listens for state-change
 /// signals from `caps-signal`, and exposes manual testing + permission setup.
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let logger = Logger(subsystem: "com.furkansenturk.capslockled", category: "app")
     private let ledController = LEDController()
     private lazy var blinkEngine = BlinkEngine(
         led: ledController,
@@ -186,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openInputMonitoringSettings() {
+        _ = LEDController.requestAccess()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
             NSWorkspace.shared.open(url)
         }
@@ -207,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func handleSignal(_ note: Notification) {
         guard let raw = note.object as? String, let state = LEDState(rawValue: raw) else { return }
+        logger.notice("Received signal: \(raw, privacy: .public)")
         blinkEngine.setState(state)
     }
 
@@ -252,13 +256,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Non-blocking: never shows a modal dialog. Surfaces problems as a
     /// disabled line in the menu and a warning icon in the menu bar instead.
     private func refreshDiagnostics() {
-        if !ledController.hasCapsLockDevice {
-            diagnosticMessage = "No Caps Lock LED found on this keyboard"
-        } else if LEDController.checkAccess() == .denied {
+        let access = LEDController.checkAccess()
+        if access != .granted {
             diagnosticMessage = "Input Monitoring permission not granted"
+        } else if !ledController.hasCapsLockDevice {
+            diagnosticMessage = "No Caps Lock LED found on this keyboard"
+        } else if ledController.lastWriteResult != kIOReturnSuccess {
+            diagnosticMessage = "HID LED write failed (code \(ledController.lastWriteResult))"
         } else {
             diagnosticMessage = nil
         }
+
+        let hasDevice = ledController.hasCapsLockDevice
+        let lastWrite = ledController.lastWriteResult
+        let msg = diagnosticMessage ?? "ok"
+        logger.notice("Diagnostics: access=\(String(describing: access), privacy: .public) hasDevice=\(hasDevice, privacy: .public) lastWrite=\(lastWrite, privacy: .public) msg=\(msg, privacy: .public)")
 
         if let diagnosticItem = statusItem.menu?.item(withTag: 101) {
             diagnosticItem.isHidden = diagnosticMessage == nil

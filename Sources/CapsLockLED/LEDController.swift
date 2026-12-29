@@ -1,6 +1,7 @@
 import Foundation
 import IOKit
 import IOKit.hid
+import os
 
 enum HIDAccessStatus {
     case granted
@@ -11,8 +12,10 @@ enum HIDAccessStatus {
 /// Talks directly to the keyboard's HID LED element so the Caps Lock light
 /// can be toggled without touching the actual Caps Lock modifier state.
 final class LEDController {
+    private let logger = Logger(subsystem: "com.furkansenturk.capslockled", category: "hid")
     private var manager: IOHIDManager?
     private var isManagerOpen = false
+    private(set) var lastWriteResult: IOReturn = kIOReturnSuccess
     private var capsLockElements: [(device: IOHIDDevice, element: IOHIDElement)] = []
 
     var onDevicesChanged: (() -> Void)?
@@ -38,6 +41,9 @@ final class LEDController {
         isManagerOpen = (IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess)
         manager = mgr
         refreshCapsLockElements()
+        let access = String(describing: Self.checkAccess())
+        let devices = deviceDescriptions.joined(separator: ", ")
+        logger.notice("HID init: access=\(access, privacy: .public) open=\(self.isManagerOpen, privacy: .public) devices=\(devices, privacy: .public)")
     }
 
     deinit {
@@ -107,11 +113,20 @@ final class LEDController {
 
     private func writeLEDValue(on: Bool) -> Bool {
         var success = false
+        var lastResult: IOReturn = kIOReturnNotFound
         for (device, element) in capsLockElements {
             let value = IOHIDValueCreateWithIntegerValue(kCFAllocatorDefault, element, 0, on ? 1 : 0)
-            if IOHIDDeviceSetValue(device, element, value) == kIOReturnSuccess {
+            let result = IOHIDDeviceSetValue(device, element, value)
+            if result == kIOReturnSuccess {
                 success = true
+                lastWriteResult = kIOReturnSuccess
+            } else {
+                lastResult = result
             }
+        }
+        if !success {
+            lastWriteResult = lastResult
+            logger.error("HID write failed: IOReturn=\(lastResult, privacy: .public) devices=\(self.capsLockElements.count, privacy: .public)")
         }
         return success
     }
@@ -123,6 +138,21 @@ final class LEDController {
         return !capsLockElements.isEmpty
     }
 
+    var deviceDescriptions: [String] {
+        if capsLockElements.isEmpty {
+            refreshCapsLockElements()
+        }
+        var seen = Set<String>()
+        var names: [String] = []
+        for (device, _) in capsLockElements {
+            let name = (IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String) ?? "Unknown Keyboard"
+            if seen.insert(name).inserted {
+                names.append(name)
+            }
+        }
+        return names
+    }
+
     static func checkAccess() -> HIDAccessStatus {
         switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
         case kIOHIDAccessTypeGranted:
@@ -132,5 +162,33 @@ final class LEDController {
         default:
             return .unknown
         }
+    }
+
+    @discardableResult
+    static func requestAccess() -> Bool {
+        IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+    }
+
+    func diagnose() -> String {
+        let access = Self.checkAccess()
+        let accessLabel: String
+        switch access {
+        case .granted: accessLabel = "granted"
+        case .denied: accessLabel = "denied"
+        case .unknown: accessLabel = "unknown"
+        }
+
+        let openLabel = isManagerOpen ? "ok" : "failed"
+        let devices = deviceDescriptions
+        let deviceLabel = devices.isEmpty ? "none" : devices.joined(separator: ", ")
+        let writeOK = setLED(on: false)
+        let writeLabel = writeOK ? "success" : "failed (IOReturn \(lastWriteResult))"
+
+        return """
+        HID Access: \(accessLabel)
+        IOHIDManagerOpen: \(openLabel)
+        Caps Lock LED devices (\(devices.count)): \(deviceLabel)
+        Test LED write: \(writeLabel)
+        """
     }
 }

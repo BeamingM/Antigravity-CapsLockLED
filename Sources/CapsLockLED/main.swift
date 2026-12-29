@@ -13,6 +13,18 @@ if CommandLine.arguments.contains("--setup-hooks") || CommandLine.arguments.cont
     }
 }
 
+if CommandLine.arguments.contains("--diagnose") {
+    let led = LEDController()
+    print(led.diagnose())
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let fm = FileManager.default
+    let agyHooks = home.appendingPathComponent(".gemini/config/hooks.json").path
+    let codexHooks = home.appendingPathComponent(".codex/hooks.json").path
+    print("Antigravity hooks.json: \(fm.fileExists(atPath: agyHooks) ? "present" : "missing") (\(agyHooks))")
+    print("Codex hooks.json: \(fm.fileExists(atPath: codexHooks) ? "present" : "missing") (\(codexHooks))")
+    exit(0)
+}
+
 let appDelegate = AppDelegate()
 let application = NSApplication.shared
 application.delegate = appDelegate
